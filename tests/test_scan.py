@@ -128,3 +128,17 @@ def test_reports_both_languages_escape_html():
     h = report.html_report(r, "en")
     assert "<script>" not in h and "&lt;script&gt;" in h
     assert "\u2014" not in pl + en + h and "\u2013" not in pl + en + h
+
+
+def test_dns_outage_is_not_reported_as_missing_records():
+    def down(name):
+        raise mail.DnsUnavailable("timeout")
+    f = mail.check(HOST, down)
+    assert [x.severity for x in f] == [INFO]
+
+
+def test_unreachable_443_is_not_a_bad_certificate():
+    fetch = FakeFetcher({f"http://{HOST}/": resp(301, {"location": f"{BASE}/"})})
+    f = by_check(transport.check(HOST, fetch, lambda h: {"unreachable": "timed out"}, now=NOW))
+    assert f["tls.cert"].severity == INFO
+    assert "tls.version" not in f

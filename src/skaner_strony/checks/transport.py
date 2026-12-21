@@ -4,7 +4,7 @@ import datetime as dt
 import socket
 import ssl
 
-from ..model import HIGH, LOW, MEDIUM, OK, finding
+from ..model import HIGH, INFO, LOW, MEDIUM, OK, finding
 
 
 def probe_tls(host, port=443, timeout=10.0):
@@ -19,15 +19,21 @@ def probe_tls(host, port=443, timeout=10.0):
                 return {"version": tls.version(), "not_after": not_after}
     except ssl.SSLCertVerificationError as e:
         return {"error": f"cert: {e.verify_message or e}"}
-    except (OSError, ssl.SSLError) as e:
+    except ssl.SSLError as e:
         return {"error": str(e)}
+    except OSError as e:
+        return {"unreachable": str(e)}
 
 
 def check(host, fetcher, tls_probe=probe_tls, now=None):
     now = now or dt.datetime.now(dt.timezone.utc)
     out = []
     info = tls_probe(host)
-    if "error" in info:
+    if "unreachable" in info:
+        out.append(finding("tls.cert", INFO, "Nie udało się połączyć na porcie 443, by sprawdzić certyfikat",
+            "Could not connect to port 443 to check the certificate",
+            "Powtórz skan z innej sieci", "Repeat the scan from another network", info["unreachable"]))
+    elif "error" in info:
         out.append(finding("tls.cert", HIGH,
             "Połączenie HTTPS nie działa albo certyfikat jest nieważny",
             "HTTPS fails or the certificate is invalid",

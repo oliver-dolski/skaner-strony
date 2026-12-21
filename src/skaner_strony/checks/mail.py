@@ -6,17 +6,32 @@ DKIM_SELECTORS = ("default", "google", "selector1", "selector2", "k1", "mail", "
                   "smtp", "mx", "zoho", "protonmail", "x")
 
 
+class DnsUnavailable(Exception):
+    """DNS nie odpowiedział: brak wiedzy, a nie brak rekordu."""
+
+
 def resolve_txt(name):
     import dns.exception
     import dns.resolver
     try:
         answers = dns.resolver.resolve(name, "TXT", lifetime=5)
-    except (dns.exception.DNSException, OSError):
+    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
         return []
+    except (dns.exception.DNSException, OSError) as e:
+        raise DnsUnavailable(str(e) or type(e).__name__) from e
     return ["".join(p.decode("utf-8", "replace") for p in rr.strings) for rr in answers]
 
 
 def check(domain, dns_txt=resolve_txt):
+    try:
+        return _check(domain, dns_txt)
+    except DnsUnavailable as e:
+        return [finding("mail.dns", INFO, "Nie udało się sprawdzić DNS (SPF/DKIM/DMARC)",
+                        "Could not query DNS (SPF/DKIM/DMARC)",
+                        "Powtórz skan z innej sieci", "Repeat the scan from another network", str(e))]
+
+
+def _check(domain, dns_txt):
     out = []
     spf = [t for t in dns_txt(domain) if t.lower().startswith("v=spf1")]
     if not spf:

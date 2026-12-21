@@ -20,6 +20,8 @@ def main(argv=None):
     p.add_argument("--lang", choices=("pl", "en", "both"), default="both")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = p.parse_args(argv)
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(errors="replace")  # konsola Windows w cp1250/cp852 nie wywali się na ę
 
     if not 0 < args.rate <= 5:
         p.error("--rate musi być w zakresie (0, 5]")

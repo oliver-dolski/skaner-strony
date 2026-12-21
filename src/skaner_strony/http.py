@@ -31,7 +31,7 @@ class Fetcher:
     def __init__(self, rate: float = 1.0, timeout: float = 10.0):
         self.min_interval = 1.0 / rate if rate > 0 else 0.0
         self.timeout = timeout
-        self._last = 0.0
+        self._last = float("-inf")
         self._opener = urllib.request.build_opener(_NoRedirect)
         self.count = 0
 

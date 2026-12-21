@@ -1,0 +1,40 @@
+import pytest
+
+from conftest import NOW, FakeFetcher, dns_good, tls_ok
+from skaner_strony import cli, scan
+from skaner_strony.http import USER_AGENT, Fetcher
+
+
+def test_fetcher_refuses_other_methods():
+    with pytest.raises(ValueError):
+        Fetcher().request("https://firma.example/", "POST")
+
+
+def test_user_agent_has_no_personal_data():
+    assert "@" not in USER_AGENT and "oliver" not in USER_AGENT.lower()
+
+
+def test_rate_limit_spacing(monkeypatch):
+    f = Fetcher(rate=2.0)
+    slept = []
+    clock = iter([0.0, 0.0, 0.1, 0.5])
+    monkeypatch.setattr("skaner_strony.http.time.monotonic", lambda: next(clock))
+    monkeypatch.setattr("skaner_strony.http.time.sleep", slept.append)
+    f._wait()
+    f._wait()
+    assert slept and abs(slept[0] - 0.4) < 1e-9
+
+
+def test_cli_writes_four_files(tmp_path, monkeypatch, good_site):
+    real_run = scan.run
+    monkeypatch.setattr(scan, "run", lambda host, fetcher: real_run(
+        host, fetcher=good_site, dns_txt=dns_good, tls_probe=tls_ok, now=NOW))
+    assert cli.main(["firma.example", "--out", str(tmp_path)]) == 0
+    names = sorted(p.name for p in tmp_path.iterdir())
+    assert names == ["firma.example-20261221-1200.en.html", "firma.example-20261221-1200.en.md",
+                     "firma.example-20261221-1200.pl.html", "firma.example-20261221-1200.pl.md"]
+
+
+def test_cli_rejects_high_rate():
+    with pytest.raises(SystemExit):
+        cli.main(["firma.example", "--rate", "50"])

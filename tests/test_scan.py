@@ -1,0 +1,130 @@
+import datetime as dt
+
+import pytest
+
+from conftest import BASE, HOST, NOW, FakeFetcher, dns_empty, dns_good, resp, tls_ok
+from skaner_strony import report, scan
+from skaner_strony.checks import exposure, fingerprint, headers, mail, transport, wellknown
+from skaner_strony.model import HIGH, INFO, LOW, MEDIUM, OK
+
+
+def by_check(findings):
+    return {f.check: f for f in findings}
+
+
+def test_good_site_scores_a_and_only_passive_methods(good_site):
+    r = scan.run(HOST, fetcher=good_site, dns_txt=dns_good, tls_probe=tls_ok, now=NOW)
+    points, grade = r.score
+    assert grade == "A", [f for f in r.findings if f.is_problem]
+    assert {m for m, _ in good_site.calls} <= {"GET", "HEAD"}
+    assert all(u.startswith((BASE, f"http://{HOST}")) for _, u in good_site.calls)
+
+
+def test_missing_headers_reported():
+    f = by_check(headers.check(resp(200, {}, "")))
+    assert f["headers.hsts"].severity == MEDIUM
+    assert f["headers.csp"].severity == MEDIUM
+    assert f["headers.xfo"].severity == LOW
+    assert f["headers.referrer"].severity == LOW
+    assert f["headers.permissions"].severity == LOW
+
+
+def test_short_hsts_and_unsafe_inline_csp():
+    f = by_check(headers.check(resp(200, {"strict-transport-security": "max-age=300",
+                                          "content-security-policy": "script-src 'self' 'unsafe-inline'"})))
+    assert f["headers.hsts"].severity == LOW
+    assert f["headers.csp"].severity == LOW
+
+
+def test_tls_error_and_no_redirect():
+    fetch = FakeFetcher({f"http://{HOST}/": resp(200, {}, "<html>")})
+    f = by_check(transport.check(HOST, fetch, lambda h: {"error": "cert expired"}, now=NOW))
+    assert f["tls.cert"].severity == HIGH
+    assert f["tls.redirect"].severity == MEDIUM
+
+
+def test_cert_expiring_soon_and_old_tls():
+    probe = lambda h: {"version": "TLSv1.1", "not_after": NOW + dt.timedelta(days=5)}
+    fetch = FakeFetcher({f"http://{HOST}/": resp(302, {"location": f"{BASE}/"})})
+    f = by_check(transport.check(HOST, fetch, probe, now=NOW))
+    assert f["tls.cert"].severity == MEDIUM
+    assert f["tls.version"].severity == MEDIUM
+    assert f["tls.redirect"].severity == LOW
+
+
+def test_mail_missing_everything():
+    f = by_check(mail.check(HOST, dns_empty))
+    assert f["mail.spf"].severity == HIGH
+    assert f["mail.dmarc"].severity == HIGH
+    assert f["mail.dkim"].severity == INFO
+
+
+def test_mail_weak_policies():
+    dns = lambda n: {HOST: ["v=spf1 +all"], f"_dmarc.{HOST}": ["v=DMARC1; p=none"]}.get(n, [])
+    f = by_check(mail.check(HOST, dns))
+    assert f["mail.spf"].severity == HIGH
+    assert f["mail.dmarc"].severity == LOW
+
+
+def test_leaked_files_detected():
+    fetch = FakeFetcher({
+        f"{BASE}/.env": resp(200, {"content-type": "text/plain"}, "DB_PASSWORD=x\nAPP_KEY=y\n"),
+        f"{BASE}/.git/HEAD": resp(200, {}, "ref: refs/heads/main\n"),
+        f"{BASE}/backup.sql": resp(200, {"content-type": "application/sql", "content-length": "900"}),
+    })
+    f = by_check(exposure.check(BASE, fetch))
+    assert f["exposure.files"].severity == HIGH
+    for p in ("/.env", "/.git/HEAD", "/backup.sql"):
+        assert p in f["exposure.files"].evidence
+
+
+def test_soft_404_does_not_cause_false_positives():
+    catch_all = resp(200, {"content-type": "text/html"}, "<html>Strona główna, zaloguj się</html>")
+    f = by_check(exposure.check(BASE, FakeFetcher(fallback=catch_all)))
+    assert f["exposure.files"].severity == OK
+    assert f["exposure.panel"].severity == OK
+
+
+def test_phpmyadmin_is_high_wp_login_is_low():
+    login = resp(200, {}, "<form><input type='password'></form>")
+    f = by_check(exposure.check(BASE, FakeFetcher({f"{BASE}/phpmyadmin/": login})))
+    assert f["exposure.panel"].severity == HIGH
+    f = by_check(exposure.check(BASE, FakeFetcher({f"{BASE}/wp-login.php": login})))
+    assert f["exposure.panel"].severity == LOW
+
+
+def test_fingerprint_versions_and_plugins():
+    body = ('<meta name="generator" content="WordPress 6.4.2">'
+            '<script src="/wp-content/plugins/contact-form-7/includes/js/index.js?ver=5.8"></script>')
+    f = by_check(fingerprint.check(resp(200, {"server": "Apache/2.4.41", "x-powered-by": "PHP/7.4.3"}, body)))
+    assert f["fingerprint.versions"].severity == LOW
+    assert "PHP/7.4.3" in f["fingerprint.versions"].evidence
+    assert "contact-form-7 5.8" in f["fingerprint.plugins"].evidence
+
+
+def test_wellknown_missing_and_sensitive_robots():
+    fetch = FakeFetcher({f"{BASE}/robots.txt": resp(200, {}, "Disallow: /old-backup/\nDisallow: /blog\n")})
+    f = by_check(wellknown.check(BASE, fetch))
+    assert f["wellknown.securitytxt"].severity == LOW
+    assert f["wellknown.robots"].severity == INFO
+    assert "/old-backup/" in f["wellknown.robots"].evidence
+
+
+@pytest.mark.parametrize("target", ["firma.example", "https://firma.example/kontakt", "HTTP://Firma.Example"])
+def test_normalize_host(target):
+    assert scan.normalize_host(target) == HOST
+
+
+def test_mail_domain_strips_www():
+    assert scan.mail_domain("www.firma.example") == HOST
+
+
+def test_reports_both_languages_escape_html():
+    fetch = FakeFetcher({f"{BASE}/": resp(200, {"server": "Apache/2.4 <script>"}, "")})
+    r = scan.run(HOST, fetcher=fetch, dns_txt=dns_empty, tls_probe=tls_ok, now=NOW)
+    pl, en = report.markdown(r, "pl"), report.markdown(r, "en")
+    assert "Priorytety poprawek" in pl and "Brak rekordu SPF" in pl
+    assert "Fix priorities" in en and "No SPF record" in en
+    h = report.html_report(r, "en")
+    assert "<script>" not in h and "&lt;script&gt;" in h
+    assert "\u2014" not in pl + en + h and "\u2013" not in pl + en + h

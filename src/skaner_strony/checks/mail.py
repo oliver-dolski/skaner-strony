@@ -1,0 +1,60 @@
+"""SPF, DKIM (typowe selektory) i DMARC z rekordów TXT."""
+
+from ..model import HIGH, INFO, LOW, MEDIUM, OK, finding
+
+DKIM_SELECTORS = ("default", "google", "selector1", "selector2", "k1", "mail", "dkim", "s1", "s2",
+                  "smtp", "mx", "zoho", "protonmail", "x")
+
+
+def resolve_txt(name):
+    import dns.exception
+    import dns.resolver
+    try:
+        answers = dns.resolver.resolve(name, "TXT", lifetime=5)
+    except (dns.exception.DNSException, OSError):
+        return []
+    return ["".join(p.decode("utf-8", "replace") for p in rr.strings) for rr in answers]
+
+
+def check(domain, dns_txt=resolve_txt):
+    out = []
+    spf = [t for t in dns_txt(domain) if t.lower().startswith("v=spf1")]
+    if not spf:
+        out.append(finding("mail.spf", HIGH, "Brak rekordu SPF", "No SPF record",
+            "Dodaj TXT v=spf1 z serwerami, które wysyłają pocztę domeny, zakończony -all",
+            "Add a TXT v=spf1 record listing your mail senders, ending with -all"))
+    elif len(spf) > 1:
+        out.append(finding("mail.spf", MEDIUM, "Kilka rekordów SPF (nieważne)", "Multiple SPF records (invalid)",
+            "Połącz w jeden rekord", "Merge into a single record", " | ".join(spf)))
+    elif spf[0].rstrip().endswith(("+all", "?all")):
+        out.append(finding("mail.spf", HIGH, "SPF przepuszcza każdego nadawcę", "SPF allows any sender",
+            "Zakończ rekord -all albo ~all", "End the record with -all or ~all", spf[0]))
+    else:
+        out.append(finding("mail.spf", OK, "SPF ustawiony", "SPF present", evidence=spf[0]))
+
+    dmarc = [t for t in dns_txt(f"_dmarc.{domain}") if t.lower().startswith("v=dmarc1")]
+    if not dmarc:
+        out.append(finding("mail.dmarc", HIGH, "Brak rekordu DMARC", "No DMARC record",
+            "Dodaj TXT _dmarc: v=DMARC1; p=none; rua=mailto:..., potem zaostrz do quarantine/reject",
+            "Add TXT _dmarc: v=DMARC1; p=none; rua=mailto:..., then tighten to quarantine/reject"))
+    else:
+        rec = dmarc[0].replace(" ", "").lower()
+        if "p=none" in rec:
+            out.append(finding("mail.dmarc", LOW, "DMARC tylko monitoruje (p=none)",
+                "DMARC is monitor-only (p=none)",
+                "Po przeglądzie raportów zmień na p=quarantine lub p=reject",
+                "After reviewing reports switch to p=quarantine or p=reject", dmarc[0]))
+        else:
+            out.append(finding("mail.dmarc", OK, "DMARC egzekwowany", "DMARC enforced", evidence=dmarc[0]))
+
+    found = [s for s in DKIM_SELECTORS
+             if any("p=" in t for t in dns_txt(f"{s}._domainkey.{domain}"))]
+    if found:
+        out.append(finding("mail.dkim", OK, "Znaleziono klucz DKIM", "DKIM key found",
+                           evidence=", ".join(found)))
+    else:
+        out.append(finding("mail.dkim", INFO,
+            "Nie znaleziono DKIM pod typowymi selektorami (może być pod innym)",
+            "No DKIM under common selectors (may use another one)",
+            "Sprawdź w panelu poczty, czy DKIM jest włączony", "Check in your mail panel that DKIM is enabled"))
+    return out

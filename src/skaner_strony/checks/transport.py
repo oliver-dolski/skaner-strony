@@ -1,0 +1,72 @@
+"""TLS, certyfikat i przekierowanie HTTP na HTTPS."""
+
+import datetime as dt
+import socket
+import ssl
+
+from ..model import HIGH, LOW, MEDIUM, OK, finding
+
+
+def probe_tls(host, port=443, timeout=10.0):
+    """Jedno połączenie TLS z weryfikacją. Zwraca dict: version, not_after albo error."""
+    ctx = ssl.create_default_context()
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            with ctx.wrap_socket(sock, server_hostname=host) as tls:
+                cert = tls.getpeercert()
+                not_after = dt.datetime.fromtimestamp(
+                    ssl.cert_time_to_seconds(cert["notAfter"]), dt.timezone.utc)
+                return {"version": tls.version(), "not_after": not_after}
+    except ssl.SSLCertVerificationError as e:
+        return {"error": f"cert: {e.verify_message or e}"}
+    except (OSError, ssl.SSLError) as e:
+        return {"error": str(e)}
+
+
+def check(host, fetcher, tls_probe=probe_tls, now=None):
+    now = now or dt.datetime.now(dt.timezone.utc)
+    out = []
+    info = tls_probe(host)
+    if "error" in info:
+        out.append(finding("tls.cert", HIGH,
+            "Połączenie HTTPS nie działa albo certyfikat jest nieważny",
+            "HTTPS fails or the certificate is invalid",
+            "Zainstaluj ważny certyfikat (np. Let's Encrypt z panelu hostingu)",
+            "Install a valid certificate (e.g. Let's Encrypt via hosting panel)",
+            info["error"]))
+    else:
+        days = (info["not_after"] - now).days
+        if days < 14:
+            out.append(finding("tls.cert", MEDIUM if days >= 0 else HIGH,
+                f"Certyfikat wygasa za {days} dni", f"Certificate expires in {days} days",
+                "Sprawdź automatyczne odnawianie certyfikatu", "Check automatic certificate renewal",
+                info["not_after"].date().isoformat()))
+        else:
+            out.append(finding("tls.cert", OK, f"Certyfikat ważny jeszcze {days} dni",
+                               f"Certificate valid for {days} more days",
+                               evidence=info["not_after"].date().isoformat()))
+        if info["version"] in ("TLSv1", "TLSv1.1", "SSLv3"):
+            out.append(finding("tls.version", MEDIUM,
+                f"Przestarzały protokół {info['version']}", f"Outdated protocol {info['version']}",
+                "Włącz TLS 1.2 i 1.3, wyłącz starsze", "Enable TLS 1.2 and 1.3, disable older"))
+        else:
+            out.append(finding("tls.version", OK, f"Protokół {info['version']}",
+                               f"Protocol {info['version']}"))
+
+    r = fetcher.head(f"http://{host}/")
+    if r is None:
+        out.append(finding("tls.redirect", OK, "Port 80 nie odpowiada (brak HTTP)",
+                           "Port 80 does not answer (no plain HTTP)"))
+    elif r.status in (301, 302, 307, 308) and r.header("location").lower().startswith("https://"):
+        sev, pl, en = (OK, "Przekierowanie HTTP na HTTPS", "HTTP redirects to HTTPS") \
+            if r.status in (301, 308) else (LOW, "Przekierowanie na HTTPS jest tymczasowe",
+                                            "HTTPS redirect is temporary")
+        out.append(finding("tls.redirect", sev, pl, en,
+                           "Użyj przekierowania 301", "Use a 301 redirect" , f"{r.status} -> {r.header('location')}"))
+    else:
+        out.append(finding("tls.redirect", MEDIUM,
+            "Strona działa po HTTP bez przekierowania na HTTPS",
+            "Site serves plain HTTP without redirecting to HTTPS",
+            "Ustaw przekierowanie 301 z http:// na https://", "Set a 301 redirect from http:// to https://",
+            f"HTTP {r.status}"))
+    return out

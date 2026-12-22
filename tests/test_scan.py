@@ -1,4 +1,6 @@
+import contextlib
 import datetime as dt
+import ssl
 
 import pytest
 
@@ -43,12 +45,12 @@ def test_tls_error_and_no_redirect():
     assert f["tls.redirect"].severity == MEDIUM
 
 
-def test_cert_expiring_soon_and_old_tls():
-    probe = lambda h: {"version": "TLSv1.1", "not_after": NOW + dt.timedelta(days=5)}
+def test_cert_expiring_soon_and_temporary_redirect():
+    probe = lambda h: {"version": "TLSv1.2", "not_after": NOW + dt.timedelta(days=5)}
     fetch = FakeFetcher({f"http://{HOST}/": resp(302, {"location": f"{BASE}/"})})
     f = by_check(transport.check(HOST, fetch, probe, now=NOW))
     assert f["tls.cert"].severity == MEDIUM
-    assert f["tls.version"].severity == MEDIUM
+    assert f["tls.version"].severity == OK
     assert f["tls.redirect"].severity == LOW
 
 
@@ -223,3 +225,18 @@ def test_own_dmarc_wins_and_tld_is_not_asked():
     assert f"_dmarc.{HOST}" not in asked
     assert by_check(mail.check(f"b.{HOST}", dns))["mail.dmarc"].severity == HIGH
     assert "_dmarc.example" not in asked
+
+
+@pytest.mark.parametrize("reason", ["TLSV1_ALERT_PROTOCOL_VERSION", "UNSUPPORTED_PROTOCOL"])
+def test_old_tls_only_server_is_outdated_protocol_not_bad_cert(monkeypatch, reason):
+    class Context:
+        def wrap_socket(self, *args, **kwargs):
+            e = ssl.SSLError(1, reason)
+            e.reason = reason
+            raise e
+    monkeypatch.setattr(transport.ssl, "create_default_context", Context)
+    monkeypatch.setattr(transport.socket, "create_connection", lambda *a, **k: contextlib.nullcontext())
+    fetch = FakeFetcher({f"http://{HOST}/": resp(301, {"location": f"{BASE}/"})})
+    f = by_check(transport.check(HOST, fetch, now=NOW))
+    assert f["tls.version"].severity == HIGH
+    assert "tls.cert" not in f

@@ -8,7 +8,7 @@ from ..model import HIGH, INFO, LOW, MEDIUM, OK, finding
 
 
 def probe_tls(host, port=443, timeout=10.0):
-    """Jedno połączenie TLS z weryfikacją. Zwraca dict: version, not_after albo error."""
+    """Jedno połączenie TLS z weryfikacją. Zwraca dict: version i not_after albo error, outdated, unreachable."""
     ctx = ssl.create_default_context()
     try:
         with socket.create_connection((host, port), timeout=timeout) as sock:
@@ -20,6 +20,8 @@ def probe_tls(host, port=443, timeout=10.0):
     except ssl.SSLCertVerificationError as e:
         return {"error": f"cert: {e.verify_message or e}"}
     except ssl.SSLError as e:
+        if e.reason in ("TLSV1_ALERT_PROTOCOL_VERSION", "UNSUPPORTED_PROTOCOL"):
+            return {"outdated": str(e)}
         return {"error": str(e)}
     except OSError as e:
         return {"unreachable": str(e)}
@@ -33,6 +35,10 @@ def check(host, fetcher, tls_probe=probe_tls, now=None):
         out.append(finding("tls.cert", INFO, "Nie udało się połączyć na porcie 443, by sprawdzić certyfikat",
             "Could not connect to port 443 to check the certificate",
             "Powtórz skan z innej sieci", "Repeat the scan from another network", info["unreachable"]))
+    elif "outdated" in info:
+        out.append(finding("tls.version", HIGH,
+            "Serwer obsługuje tylko TLS starszy niż 1.2", "Server only supports TLS older than 1.2",
+            "Włącz TLS 1.2 i 1.3, wyłącz starsze", "Enable TLS 1.2 and 1.3, disable older", info["outdated"]))
     elif "error" in info:
         out.append(finding("tls.cert", HIGH,
             "Połączenie HTTPS nie działa albo certyfikat jest nieważny",
@@ -51,13 +57,8 @@ def check(host, fetcher, tls_probe=probe_tls, now=None):
             out.append(finding("tls.cert", OK, f"Certyfikat ważny jeszcze {days} dni",
                                f"Certificate valid for {days} more days",
                                evidence=info["not_after"].date().isoformat()))
-        if info["version"] in ("TLSv1", "TLSv1.1", "SSLv3"):
-            out.append(finding("tls.version", MEDIUM,
-                f"Przestarzały protokół {info['version']}", f"Outdated protocol {info['version']}",
-                "Włącz TLS 1.2 i 1.3, wyłącz starsze", "Enable TLS 1.2 and 1.3, disable older"))
-        else:
-            out.append(finding("tls.version", OK, f"Protokół {info['version']}",
-                               f"Protocol {info['version']}"))
+        out.append(finding("tls.version", OK, f"Protokół {info['version']}",
+                           f"Protocol {info['version']}"))
 
     r = fetcher.head(f"http://{host}/")
     if r is None:

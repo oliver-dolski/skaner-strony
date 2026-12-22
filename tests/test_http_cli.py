@@ -1,6 +1,8 @@
 import os
+import re
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -48,3 +50,9 @@ def test_help_survives_windows_console_encoding():
     env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
     r = subprocess.run([sys.executable, "-m", "skaner_strony", "--help"], env=env, capture_output=True)
     assert r.returncode == 0, r.stderr
+
+
+def test_build_requires_setuptools_with_spdx_license_support():
+    text = (Path(__file__).parent.parent / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'license = "MIT"' in text
+    assert int(re.search(r"setuptools>=(\d+)", text).group(1)) >= 77

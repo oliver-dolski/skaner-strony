@@ -23,10 +23,17 @@ i angielsku (Markdown i HTML) z oceną A-F i listą poprawek od najważniejszej.
 
 ### Czego nie robi
 
-Tylko zapytania GET i HEAD pod stałe ścieżki oraz zapytania DNS. Bez logowania, bez wysyłania
-formularzy, bez zgadywania haseł, bez fuzzingu i bez pobierania znalezionych plików w całości.
-Domyślnie 1 zapytanie na sekundę (maksymalnie 5), około 20 zapytań na skan. User-Agent:
-`skaner-strony/<wersja> (passive security check)`. To nie jest test penetracyjny.
+Bez logowania, bez wysyłania formularzy, bez zgadywania haseł, bez fuzzingu i bez podążania za
+przekierowaniami. To nie jest test penetracyjny. Jeden skan wysyła wyłącznie:
+
+- 21 zapytań HTTP GET lub HEAD: stałe ścieżki i jedna losowa, nieistniejąca, która pozwala rozpoznać
+  strony odpowiadające 200 na wszystko; domyślnie 1 na sekundę, maksymalnie 5,
+- jedno połączenie TLS na port 443, żeby odczytać certyfikat,
+- do 16 zapytań DNS o rekordy TXT.
+
+Kopie zapasowe są sprawdzane tylko przez HEAD, bez pobierania. Odpowiedzi GET, także `/.env`, są
+czytane do 512 KB i tylko w pamięci: do raportu trafia sama ścieżka, nie zawartość pliku.
+User-Agent: `skaner-strony/<wersja> (passive security check)`.
 
 ### Instalacja
 
@@ -35,6 +42,8 @@ Wymaga Pythona 3.10 lub nowszego.
 macOS / Linux:
 
 ```sh
+git clone https://github.com/oliver-dolski/skaner-strony.git
+cd skaner-strony
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
@@ -43,6 +52,8 @@ pip install -e ".[dev]"
 Windows (PowerShell):
 
 ```powershell
+git clone https://github.com/oliver-dolski/skaner-strony.git
+cd skaner-strony
 py -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
@@ -65,7 +76,7 @@ Raporty trafiają do katalogu `raporty/` jako `<host>-<data>.pl.md`, `.pl.html`,
 pytest
 ```
 
-Testy używają atrap sieci, DNS i TLS i nie łączą się z żadnym hostem. Działają tak samo na macOS i Windows.
+Testy używają atrap sieci, DNS i TLS i nie łączą się z żadnym hostem. GitHub Actions uruchamia je na Windows, macOS i Linux.
 
 ### Licencja
 
@@ -92,10 +103,17 @@ in Polish and English (Markdown and HTML) with an A-F grade and a prioritised li
 
 ### What it does not do
 
-Only GET and HEAD requests to fixed paths plus DNS queries. No logins, no form submissions,
-no password guessing, no fuzzing, no full download of discovered files. Default rate is 1 request
-per second (max 5), about 20 requests per scan. User-Agent:
-`skaner-strony/<version> (passive security check)`. This is not a penetration test.
+No logins, no form submissions, no password guessing, no fuzzing, no following of redirects.
+This is not a penetration test. A single scan sends only:
+
+- 21 HTTP GET or HEAD requests: fixed paths plus one random, non-existent path used to recognise
+  sites that answer 200 to everything; 1 per second by default, 5 at most,
+- one TLS connection to port 443 to read the certificate,
+- up to 16 DNS queries for TXT records.
+
+Backups are checked with HEAD only and never downloaded. GET responses, including `/.env`, are read
+up to 512 KB and kept in memory only: the report contains the path, not the file contents.
+User-Agent: `skaner-strony/<version> (passive security check)`.
 
 ### Install
 
@@ -104,6 +122,8 @@ Requires Python 3.10 or newer.
 macOS / Linux:
 
 ```sh
+git clone https://github.com/oliver-dolski/skaner-strony.git
+cd skaner-strony
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
@@ -112,6 +132,8 @@ pip install -e ".[dev]"
 Windows (PowerShell):
 
 ```powershell
+git clone https://github.com/oliver-dolski/skaner-strony.git
+cd skaner-strony
 py -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
@@ -134,7 +156,7 @@ Reports are written to `raporty/` as `<host>-<date>.pl.md`, `.pl.html`, `.en.md`
 pytest
 ```
 
-Tests use fakes for network, DNS and TLS and never connect to any host. They run the same on macOS and Windows.
+Tests use fakes for network, DNS and TLS and never connect to any host. GitHub Actions runs them on Windows, macOS and Linux.
 
 ### License
 

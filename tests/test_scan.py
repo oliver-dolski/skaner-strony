@@ -240,3 +240,13 @@ def test_old_tls_only_server_is_outdated_protocol_not_bad_cert(monkeypatch, reas
     f = by_check(transport.check(HOST, fetch, now=NOW))
     assert f["tls.version"].severity == HIGH
     assert "tls.cert" not in f
+
+
+@pytest.mark.parametrize("template", ["<div class='shopmanager'>", "<a href='/wp-admin/x'>"])
+def test_static_catch_all_with_login_form_is_not_a_panel(template):
+    page = resp(200, {"content-type": "text/html"}, f"<html>{template}<input type='password'></html>")
+
+    class CatchAll(FakeFetcher):
+        def request(self, url, method):
+            return resp_at(url, page.body)
+    assert by_check(exposure.check(BASE, CatchAll()))["exposure.panel"].severity == OK

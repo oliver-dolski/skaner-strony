@@ -28,7 +28,8 @@ def _without_path(r):
 
 def _looks_like(r, baseline):
     return (baseline is not None and baseline.status == 200
-            and _without_path(r)[:2000] == _without_path(baseline)[:2000])
+            and (r.body[:2000] == baseline.body[:2000]
+                 or _without_path(r)[:2000] == _without_path(baseline)[:2000]))
 
 
 def _is_panel(path, r, baseline):

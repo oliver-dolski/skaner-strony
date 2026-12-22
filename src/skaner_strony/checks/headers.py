@@ -7,6 +7,17 @@ from ..model import HIGH, LOW, MEDIUM, OK, finding
 MIN_HSTS = 15552000  # 180 dni
 
 
+def _inline_scripts_allowed(csp):
+    directives = {}
+    for part in csp.lower().split(";"):
+        name, *sources = part.split() or [""]
+        directives.setdefault(name, sources)
+    sources = directives.get("script-src", directives.get("default-src", []))
+    # nonce, hash i strict-dynamic wyłączają 'unsafe-inline' w przeglądarkach
+    strict = any(s.startswith(("'nonce-", "'sha256-", "'sha384-", "'sha512-", "'strict-dynamic'")) for s in sources)
+    return "'unsafe-inline'" in sources and not strict
+
+
 def check(home):
     out = []
     if home is None:
@@ -35,7 +46,7 @@ def check(home):
             "Brak Content-Security-Policy", "Missing Content-Security-Policy",
             "Wprowadź CSP, zacznij od Content-Security-Policy-Report-Only i zawężaj źródła",
             "Introduce a CSP, start with Content-Security-Policy-Report-Only and narrow sources"))
-    elif "'unsafe-inline'" in csp and "script-src" in csp:
+    elif _inline_scripts_allowed(csp):
         out.append(finding("headers.csp", LOW,
             "CSP dopuszcza 'unsafe-inline' dla skryptów", "CSP allows 'unsafe-inline' scripts",
             "Zastąp 'unsafe-inline' nonce lub hashami", "Replace 'unsafe-inline' with nonces or hashes",

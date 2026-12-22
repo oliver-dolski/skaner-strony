@@ -189,3 +189,17 @@ def test_dmarc_policy_tags(record, severity, title):
 ])
 def test_spf_all_qualifier(record, severity):
     assert by_check(mail.check(HOST, lambda n: [record] if n == HOST else []))["mail.spf"].severity == severity
+
+
+@pytest.mark.parametrize("csp, severity", [
+    ("script-src 'self'; style-src 'unsafe-inline'", OK),
+    ("default-src * 'unsafe-inline'", LOW),
+    ("default-src 'unsafe-inline'; script-src 'self'", OK),
+    ("SCRIPT-SRC 'self' 'UNSAFE-INLINE'", LOW),
+    ("script-src 'nonce-abc' 'unsafe-inline'", OK),
+    ("script-src 'sha256-abc=' 'unsafe-inline'", OK),
+    ("script-src 'strict-dynamic' 'nonce-abc' 'unsafe-inline'", OK),
+])
+def test_csp_unsafe_inline_only_counts_for_scripts(csp, severity):
+    f = by_check(headers.check(resp(200, {"content-security-policy": csp})))
+    assert f["headers.csp"].severity == severity

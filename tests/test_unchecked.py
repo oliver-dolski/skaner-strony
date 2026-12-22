@@ -198,3 +198,8 @@ def test_site_blocked_with_401_or_406_gets_no_grade(status):
 def test_single_protected_path_is_ok(status):
     f = exposure.check(BASE, FakeFetcher({f"{BASE}/.env": resp(status), f"{BASE}/admin/": resp(status)}))
     assert [x.severity for x in f] == [OK, OK]
+
+
+def test_basic_auth_over_plain_http_is_a_problem(good_site):
+    good_site.pages[f"http://{HOST}/"] = resp(401)
+    assert [f.severity for f in run(good_site).findings if f.check == "tls.redirect"] == [MEDIUM]

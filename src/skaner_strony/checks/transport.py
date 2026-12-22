@@ -72,7 +72,7 @@ def check(host, fetcher, tls_probe=probe_tls, now=None):
                                             "HTTPS redirect is temporary")
         out.append(finding("tls.redirect", sev, pl, en,
                            "Użyj przekierowania 301", "Use a 301 redirect" , f"{r.status} -> {r.header('location')}"))
-    elif inconclusive(r) and not redirects_away(r):
+    elif inconclusive(r) and r.status != 401 and not redirects_away(r):
         out.append(finding("tls.redirect.unchecked", INFO,
             "Nie udało się sprawdzić przekierowania HTTP na HTTPS", "Could not check the HTTP to HTTPS redirect",
             "Powtórz skan z innej sieci", "Repeat the scan from another network", f"HTTP {r.status}"))

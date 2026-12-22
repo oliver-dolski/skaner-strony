@@ -12,10 +12,11 @@ def _inline_scripts_allowed(csp):
     for part in csp.lower().split(";"):
         name, *sources = part.split() or [""]
         directives.setdefault(name, sources)
-    sources = directives.get("script-src", directives.get("default-src", []))
+    scripts = directives.get("script-src", directives.get("default-src", []))
     # nonce, hash i strict-dynamic wyłączają 'unsafe-inline' w przeglądarkach
-    strict = any(s.startswith(("'nonce-", "'sha256-", "'sha384-", "'sha512-", "'strict-dynamic'")) for s in sources)
-    return "'unsafe-inline'" in sources and not strict
+    strict = ("'nonce-", "'sha256-", "'sha384-", "'sha512-", "'strict-dynamic'")
+    return any("'unsafe-inline'" in sources and not any(s.startswith(strict) for s in sources)
+               for sources in (directives.get("script-src-elem", scripts), directives.get("script-src-attr", scripts)))
 
 
 def check(home):

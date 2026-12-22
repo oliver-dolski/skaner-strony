@@ -262,3 +262,13 @@ def test_dynamic_catch_all_needs_phpmyadmin_marker(pma, expected):
                                 "<input type='password'></html>")
     f = by_check(exposure.check(BASE, Dynamic()))
     assert (f["exposure.panel"].severity == HIGH) is expected
+
+
+@pytest.mark.parametrize("csp, severity", [
+    ("script-src 'self'; script-src-elem 'unsafe-inline'", LOW),
+    ("script-src 'self'; script-src-attr 'unsafe-inline'", LOW),
+    ("script-src 'unsafe-inline'; script-src-elem 'self'; script-src-attr 'none'", OK),
+])
+def test_csp_specific_script_directives(csp, severity):
+    f = by_check(headers.check(resp(200, {"content-security-policy": csp})))
+    assert f["headers.csp"].severity == severity

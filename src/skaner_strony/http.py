@@ -37,7 +37,7 @@ def redirects_away(r) -> bool:
 
 def inconclusive(r) -> bool:
     """Brak wiedzy, a nie brak pliku: awaria sieci, blokada, błąd serwera albo odesłanie gdzie indziej."""
-    return r is None or r.status in (403, 429) or r.status >= 500 or redirects_away(r)
+    return r is None or r.status in (401, 403, 406, 429) or r.status >= 500 or redirects_away(r)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

@@ -44,8 +44,8 @@ def _is_panel(path, r, baseline):
 
 
 def _unknown(r, baseline):
-    """403 na jednej ścieżce to ochrona pliku; 403 także na losowej to blokada całego skanu."""
-    if r is not None and r.status == 403 and baseline is not None and baseline.status != 403:
+    """Odmowa na jednej ścieżce to ochrona pliku; taka sama na losowej to blokada całego skanu."""
+    if r is not None and r.status in (401, 403, 406) and baseline is not None and baseline.status != r.status:
         return False
     return inconclusive(r)
 

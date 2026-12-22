@@ -185,3 +185,16 @@ def test_ambiguous_idn_needs_punycode(target):
 
 def test_punycode_for_sharp_s_accepted():
     assert scan.normalize_host("xn--strae-oqa.example") == "xn--strae-oqa.example"
+
+
+@pytest.mark.parametrize("status", [401, 406])
+def test_site_blocked_with_401_or_406_gets_no_grade(status):
+    r = run(FakeFetcher(fallback=resp(status)))
+    assert r.score == (None, None)
+    assert not {c for c in ok_checks(r) if c.startswith(("exposure", "wellknown", "headers"))}
+
+
+@pytest.mark.parametrize("status", [401, 403, 406])
+def test_single_protected_path_is_ok(status):
+    f = exposure.check(BASE, FakeFetcher({f"{BASE}/.env": resp(status), f"{BASE}/admin/": resp(status)}))
+    assert [x.severity for x in f] == [OK, OK]

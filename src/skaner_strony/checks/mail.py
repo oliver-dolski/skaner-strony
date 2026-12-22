@@ -46,7 +46,7 @@ def _check(domain, dns_txt):
     elif len(spf) > 1:
         out.append(finding("mail.spf", MEDIUM, "Kilka rekordów SPF (nieważne)", "Multiple SPF records (invalid)",
             "Połącz w jeden rekord", "Merge into a single record", " | ".join(spf)))
-    elif spf[0].rstrip().endswith(("+all", "?all")):
+    elif {"all", "+all", "?all"} & set(spf[0].lower().split()):
         out.append(finding("mail.spf", HIGH, "SPF przepuszcza każdego nadawcę", "SPF allows any sender",
             "Zakończ rekord -all albo ~all", "End the record with -all or ~all", spf[0]))
     else:

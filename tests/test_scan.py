@@ -181,3 +181,11 @@ def test_real_phpmyadmin_without_password_field_is_high():
 def test_dmarc_policy_tags(record, severity, title):
     f = by_check(mail.check(HOST, lambda n: [record] if n == f"_dmarc.{HOST}" else []))["mail.dmarc"]
     assert f.severity == severity and title in f.title["pl"]
+
+
+@pytest.mark.parametrize("record, severity", [
+    ("v=spf1 all", HIGH), ("v=spf1 +ALL", HIGH), ("v=spf1 mx ?all", HIGH), ("v=spf1 +all mx", HIGH),
+    ("v=spf1 mx -all", OK), ("v=spf1 mx ~all", OK), ("v=spf1 include:small -all", OK),
+])
+def test_spf_all_qualifier(record, severity):
+    assert by_check(mail.check(HOST, lambda n: [record] if n == HOST else []))["mail.spf"].severity == severity

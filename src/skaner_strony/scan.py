@@ -42,6 +42,8 @@ def normalize_host(target: str) -> str:
         raise ValueError(f"Nieprawidłowy adres: {target}")
     if parts.port not in (None, 80, 443):
         raise ValueError(f"Skaner sprawdza tylko porty 80 i 443: {target}")
+    if re.search("[ßẞς\u200c\u200d]", host):
+        raise ValueError(f"Podaj tę domenę w zapisie punycode (xn--...): {target}")
     try:
         host = host.encode("idna").decode("ascii").lower()
     except UnicodeError:

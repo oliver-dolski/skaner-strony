@@ -175,3 +175,13 @@ def test_backup_with_same_type_as_catch_all_is_unchecked():
     f = {x.check: x for x in exposure.check(BASE, fetch)}
     assert "exposure.files" not in f
     assert "/backup.sql" in f["exposure.files.unchecked"].evidence
+
+
+@pytest.mark.parametrize("target", ["straße.example", "STRAẞE.example", "λόγος.example", "a\u200db.example"])
+def test_ambiguous_idn_needs_punycode(target):
+    with pytest.raises(ValueError, match="punycode"):
+        scan.normalize_host(target)
+
+
+def test_punycode_for_sharp_s_accepted():
+    assert scan.normalize_host("xn--strae-oqa.example") == "xn--strae-oqa.example"

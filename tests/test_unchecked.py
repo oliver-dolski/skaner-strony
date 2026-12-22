@@ -9,7 +9,7 @@ from conftest import BASE, HOST, NOW, FakeFetcher, dns_good, resp, tls_ok
 from skaner_strony import cli, report, scan
 from skaner_strony.checks import exposure, mail
 from skaner_strony.http import Fetcher
-from skaner_strony.model import HIGH, INFO, OK
+from skaner_strony.model import HIGH, INFO, MEDIUM, OK
 
 
 def run(fetch):
@@ -154,3 +154,16 @@ def test_other_port_rejected(target):
 @pytest.mark.parametrize("target", [f"{HOST}:443", f"http://{HOST}:80/"])
 def test_standard_port_accepted(target):
     assert scan.normalize_host(target) == HOST
+
+
+@pytest.mark.parametrize("status", [403, 429, 503])
+def test_blocked_port_80_is_unchecked(good_site, status):
+    good_site.pages[f"http://{HOST}/"] = resp(status)
+    r = run(good_site)
+    redirect = [f for f in r.findings if f.check.startswith("tls.redirect")]
+    assert [f.severity for f in redirect] == [INFO] and r.incomplete
+
+
+def test_http_redirect_to_other_http_host_is_still_a_problem(good_site):
+    good_site.pages[f"http://{HOST}/"] = resp(301, {"location": f"http://www.{HOST}/"})
+    assert [f.severity for f in run(good_site).findings if f.check == "tls.redirect"] == [MEDIUM]

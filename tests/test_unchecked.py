@@ -143,3 +143,14 @@ def test_dead_dns_is_not_asked_for_every_selector():
         raise mail.DnsUnavailable("timeout")
     assert [x.check for x in mail.check(HOST, down)] == ["mail.dns"]
     assert len(asked) == 2
+
+
+@pytest.mark.parametrize("target", [f"{HOST}:8443", f"http://{HOST}:8080/", f"{HOST}:99999", f"{HOST}:abc"])
+def test_other_port_rejected(target):
+    with pytest.raises(ValueError):
+        scan.normalize_host(target)
+
+
+@pytest.mark.parametrize("target", [f"{HOST}:443", f"http://{HOST}:80/"])
+def test_standard_port_accepted(target):
+    assert scan.normalize_host(target) == HOST

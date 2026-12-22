@@ -36,9 +36,12 @@ class ScanResult:
 def normalize_host(target: str) -> str:
     if "://" not in target:
         target = "https://" + target
-    host = urlsplit(target).hostname
+    parts = urlsplit(target)
+    host = parts.hostname
     if not host:
         raise ValueError(f"Nieprawidłowy adres: {target}")
+    if parts.port not in (None, 80, 443):
+        raise ValueError(f"Skaner sprawdza tylko porty 80 i 443: {target}")
     try:
         host = host.encode("idna").decode("ascii").lower()
     except UnicodeError:

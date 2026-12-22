@@ -98,11 +98,14 @@ def check(base, fetcher):
         leaks.append("/.git/HEAD")
     for path in BACKUPS:
         r = fetcher.head(base + path)
-        if _unknown(r, baseline):
-            unknown.append(path)
         ctype = r.header("content-type").lower() if r else ""
-        soft_404 = baseline and baseline.status == 200 and ctype == baseline.header("content-type").lower()
-        if r and r.status == 200 and not soft_404 and "text/html" not in ctype and r.header("content-length") != "0":
+        file_like = r and r.status == 200 and "text/html" not in ctype and r.header("content-length") != "0"
+        # przy 200 na wszystko ten sam typ co losowa ścieżka nie rozstrzyga, czy to plik
+        ambiguous = file_like and baseline and baseline.status == 200 \
+            and ctype == baseline.header("content-type").lower()
+        if _unknown(r, baseline) or ambiguous:
+            unknown.append(path)
+        elif file_like:
             leaks.append(path)
     if leaks:
         out.append(finding("exposure.files", HIGH,

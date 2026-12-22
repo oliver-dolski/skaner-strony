@@ -70,7 +70,7 @@ def test_cli_exit_code_without_grade(tmp_path, monkeypatch):
 
 def test_catch_all_json_is_not_eight_backups():
     f = exposure.check(BASE, FakeFetcher(fallback=resp(200, {"content-type": "application/json"}, "{}")))
-    assert "exposure.files" in {x.check for x in f if x.severity == OK}
+    assert "exposure.files" not in {x.check for x in f}
 
 
 def test_idn_host_becomes_punycode():
@@ -167,3 +167,11 @@ def test_blocked_port_80_is_unchecked(good_site, status):
 def test_http_redirect_to_other_http_host_is_still_a_problem(good_site):
     good_site.pages[f"http://{HOST}/"] = resp(301, {"location": f"http://www.{HOST}/"})
     assert [f.severity for f in run(good_site).findings if f.check == "tls.redirect"] == [MEDIUM]
+
+
+def test_backup_with_same_type_as_catch_all_is_unchecked():
+    fetch = FakeFetcher({f"{BASE}/backup.sql": resp(200, {"content-type": "text/plain", "content-length": "900"})},
+                        fallback=resp(200, {"content-type": "text/plain"}, "ok"))
+    f = {x.check: x for x in exposure.check(BASE, fetch)}
+    assert "exposure.files" not in f
+    assert "/backup.sql" in f["exposure.files.unchecked"].evidence

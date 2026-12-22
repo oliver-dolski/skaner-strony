@@ -32,7 +32,8 @@ przekierowaniami. To nie jest test penetracyjny. Jeden skan wysyła wyłącznie:
 - do 16 zapytań DNS o rekordy TXT.
 
 Kopie zapasowe są sprawdzane tylko przez HEAD, bez pobierania. Odpowiedzi GET, także `/.env`, są
-czytane do 512 KB i tylko w pamięci: do raportu trafia sama ścieżka, nie zawartość pliku.
+czytane do 512 KB i tylko w pamięci. Ze znalezionych plików wrażliwych do raportu trafia sama
+ścieżka. Raport cytuje za to nagłówki, wersje CMS i wtyczek, rekordy DNS i ścieżki z robots.txt.
 User-Agent: `skaner-strony/<wersja> (passive security check)`.
 
 ### Instalacja
@@ -69,6 +70,10 @@ skaner-strony https://www.twojafirma.pl --out raporty --lang pl --rate 0.5
 ```
 
 Raporty trafiają do katalogu `raporty/` jako `<host>-<data>.pl.md`, `.pl.html`, `.en.md`, `.en.html`.
+
+Czego nie dało się sprawdzić (brak odpowiedzi, blokada, przekierowanie na inny adres), raport nazywa
+niesprawdzonym. Bez dostępu do strony głównej nie ma oceny, a program kończy się kodem 1. Jeśli
+`twojafirma.pl` przekierowuje na `www.twojafirma.pl`, skanuj adres z `www`.
 
 ### Testy
 
@@ -112,7 +117,8 @@ This is not a penetration test. A single scan sends only:
 - up to 16 DNS queries for TXT records.
 
 Backups are checked with HEAD only and never downloaded. GET responses, including `/.env`, are read
-up to 512 KB and kept in memory only: the report contains the path, not the file contents.
+up to 512 KB and kept in memory only. For sensitive files the report contains just the path. It does
+quote headers, CMS and plugin versions, DNS records and paths listed in robots.txt.
 User-Agent: `skaner-strony/<version> (passive security check)`.
 
 ### Install
@@ -149,6 +155,10 @@ skaner-strony https://www.yourcompany.com --out reports --lang en --rate 0.5
 ```
 
 Reports are written to `raporty/` as `<host>-<date>.pl.md`, `.pl.html`, `.en.md`, `.en.html`.
+
+Anything that could not be checked (no answer, blocked, redirected elsewhere) is reported as unchecked.
+Without access to the home page there is no grade and the program exits with code 1. If
+`yourcompany.com` redirects to `www.yourcompany.com`, scan the `www` address.
 
 ### Tests
 

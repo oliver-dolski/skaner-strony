@@ -2,6 +2,8 @@ import os
 import re
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -56,3 +58,19 @@ def test_build_requires_setuptools_with_spdx_license_support():
     text = (Path(__file__).parent.parent / "pyproject.toml").read_text(encoding="utf-8")
     assert 'license = "MIT"' in text
     assert int(re.search(r"setuptools>=(\d+)", text).group(1)) >= 77
+
+
+def test_whole_response_has_a_deadline(monkeypatch):
+    f = Fetcher(rate=1000, max_time=0.1)
+    release = threading.Event()
+
+    def drip(*args, **kwargs):
+        release.wait(5)
+        raise TimeoutError
+    monkeypatch.setattr(f._opener, "open", drip)
+    start = time.perf_counter()
+    try:
+        assert f.get("https://firma.example/") is None
+        assert time.perf_counter() - start < 2
+    finally:
+        release.set()

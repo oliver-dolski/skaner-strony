@@ -1,6 +1,7 @@
 """Klient HTTP: tylko HEAD i GET, bez śledzenia przekierowań, z limitem tempa."""
 
 import http.client
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -46,9 +47,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Fetcher:
-    def __init__(self, rate: float = 1.0, timeout: float = 10.0):
+    def __init__(self, rate: float = 1.0, timeout: float = 10.0, max_time: float = 30.0):
         self.min_interval = 1.0 / rate if rate > 0 else 0.0
         self.timeout = timeout
+        self.max_time = max_time
         self._last = float("-inf")
         self._opener = urllib.request.build_opener(_NoRedirect)
         self.count = 0
@@ -65,6 +67,13 @@ class Fetcher:
             raise ValueError("Skaner wysyła wyłącznie GET i HEAD")
         self._wait()
         self.count += 1
+        box = []
+        worker = threading.Thread(target=lambda: box.append(self._send(url, method)), daemon=True)
+        worker.start()
+        worker.join(self.max_time)
+        return box[0] if box else None
+
+    def _send(self, url, method):
         req = urllib.request.Request(url, method=method, headers={"User-Agent": USER_AGENT})
         try:
             try:

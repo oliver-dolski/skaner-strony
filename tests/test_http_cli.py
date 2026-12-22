@@ -1,3 +1,7 @@
+import os
+import subprocess
+import sys
+
 import pytest
 
 from conftest import NOW, FakeFetcher, dns_good, tls_ok
@@ -38,3 +42,9 @@ def test_cli_writes_four_files(tmp_path, monkeypatch, good_site):
 def test_cli_rejects_high_rate():
     with pytest.raises(SystemExit):
         cli.main(["firma.example", "--rate", "50"])
+
+
+def test_help_survives_windows_console_encoding():
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    r = subprocess.run([sys.executable, "-m", "skaner_strony", "--help"], env=env, capture_output=True)
+    assert r.returncode == 0, r.stderr

@@ -12,6 +12,9 @@ WARNING = ("Skanuj wyłącznie własne strony albo te, na które masz pisemną z
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")  # konsola Windows w cp1250/cp1252 nie wywali się na ę
     p = argparse.ArgumentParser(prog="skaner-strony", description="Pasywny skaner bezpieczeństwa strony / "
                                 "passive website security scanner")
     p.add_argument("target", help="adres strony, np. example.com / site address")
@@ -20,8 +23,6 @@ def main(argv=None):
     p.add_argument("--lang", choices=("pl", "en", "both"), default="both")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = p.parse_args(argv)
-    if hasattr(sys.stderr, "reconfigure"):
-        sys.stderr.reconfigure(errors="replace")  # konsola Windows w cp1250/cp852 nie wywali się na ę
 
     if not 0 < args.rate <= 5:
         p.error("--rate musi być w zakresie (0, 5]")

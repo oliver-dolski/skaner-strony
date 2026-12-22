@@ -66,14 +66,19 @@ def _spf(domain, dns_txt):
 
 def _dmarc(domain, dns_txt):
     out = []
-    dmarc = [t for t in dns_txt(f"_dmarc.{domain}") if t.lower().startswith("v=dmarc1")]
+    labels = domain.split(".")
+    for i in range(max(1, len(labels) - 1)):  # od podanej domeny w górę, bez samej końcówki typu .pl
+        dmarc = [t for t in dns_txt("_dmarc." + ".".join(labels[i:])) if t.lower().startswith("v=dmarc1")]
+        if dmarc:
+            break
+    inherited = i > 0
     if not dmarc:
         out.append(finding("mail.dmarc", HIGH, "Brak rekordu DMARC", "No DMARC record",
             "Dodaj TXT _dmarc: v=DMARC1; p=none; rua=mailto:..., potem zaostrz do quarantine/reject",
             "Add TXT _dmarc: v=DMARC1; p=none; rua=mailto:..., then tighten to quarantine/reject"))
     else:
         tags = _tags(dmarc[0])
-        policy = tags.get("p")
+        policy = tags.get("sp", tags.get("p")) if inherited else tags.get("p")
         if policy not in ("none", "quarantine", "reject"):
             out.append(finding("mail.dmarc", MEDIUM, "DMARC bez poprawnej polityki p=",
                 "DMARC without a valid p= policy",
@@ -84,7 +89,7 @@ def _dmarc(domain, dns_txt):
                 "DMARC is monitor-only (p=none)",
                 "Po przeglądzie raportów zmień na p=quarantine lub p=reject",
                 "After reviewing reports switch to p=quarantine or p=reject", dmarc[0]))
-        elif tags.get("sp") == "none":
+        elif not inherited and tags.get("sp") == "none":
             out.append(finding("mail.dmarc", LOW, "DMARC nie chroni subdomen (sp=none)",
                 "DMARC does not protect subdomains (sp=none)",
                 "Usuń sp=none albo ustaw sp=quarantine lub sp=reject",

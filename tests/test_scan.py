@@ -203,3 +203,23 @@ def test_spf_all_qualifier(record, severity):
 def test_csp_unsafe_inline_only_counts_for_scripts(csp, severity):
     f = by_check(headers.check(resp(200, {"content-security-policy": csp})))
     assert f["headers.csp"].severity == severity
+
+
+@pytest.mark.parametrize("record, severity", [
+    ("v=DMARC1; p=reject", OK), ("v=DMARC1; p=reject; sp=none", LOW), ("v=DMARC1; p=none; sp=reject", OK),
+])
+def test_subdomain_inherits_parent_dmarc(record, severity):
+    dns = lambda n: [record] if n == f"_dmarc.{HOST}" else []
+    assert by_check(mail.check(f"sklep.{HOST}", dns))["mail.dmarc"].severity == severity
+
+
+def test_own_dmarc_wins_and_tld_is_not_asked():
+    asked = []
+
+    def dns(name):
+        asked.append(name)
+        return ["v=DMARC1; p=none"] if name == f"_dmarc.a.{HOST}" else []
+    assert by_check(mail.check(f"a.{HOST}", dns))["mail.dmarc"].severity == LOW
+    assert f"_dmarc.{HOST}" not in asked
+    assert by_check(mail.check(f"b.{HOST}", dns))["mail.dmarc"].severity == HIGH
+    assert "_dmarc.example" not in asked

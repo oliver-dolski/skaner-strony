@@ -29,7 +29,8 @@ przekierowaniami. To nie jest test penetracyjny. Jeden skan wysyła wyłącznie:
 - 21 zapytań HTTP GET lub HEAD: stałe ścieżki i jedna losowa, nieistniejąca, która pozwala rozpoznać
   strony odpowiadające 200 na wszystko; domyślnie 1 na sekundę, maksymalnie 5,
 - jedno połączenie TLS na port 443, żeby odczytać certyfikat,
-- do 16 zapytań DNS o rekordy TXT.
+- do 16 zapytań DNS o rekordy TXT; dla subdomeny bez własnego DMARC dochodzi jedno na każdą domenę
+  nadrzędną.
 
 Kopie zapasowe są sprawdzane tylko przez HEAD, bez pobierania. Odpowiedzi GET, także `/.env`, są
 czytane do 512 KB i tylko w pamięci. Ze znalezionych plików wrażliwych do raportu trafia sama
@@ -114,7 +115,7 @@ This is not a penetration test. A single scan sends only:
 - 21 HTTP GET or HEAD requests: fixed paths plus one random, non-existent path used to recognise
   sites that answer 200 to everything; 1 per second by default, 5 at most,
 - one TLS connection to port 443 to read the certificate,
-- up to 16 DNS queries for TXT records.
+- up to 16 DNS queries for TXT records, plus one per parent domain for a subdomain without its own DMARC.
 
 Backups are checked with HEAD only and never downloaded. GET responses, including `/.env`, are read
 up to 512 KB and kept in memory only. For sensitive files the report contains just the path. It does

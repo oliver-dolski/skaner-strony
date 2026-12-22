@@ -35,13 +35,12 @@ def _looks_like(r, baseline):
 def _is_panel(path, r, baseline):
     if not r or r.status != 200 or _looks_like(r, baseline):
         return False
+    # przy 200 na wszystko link "Zaloguj" ani pole hasła w szablonie nie dowodzą phpMyAdmina
+    catch_all = baseline is not None and baseline.status == 200
     body = _without_path(r)
-    if PASSWORD_FIELD.search(body):
-        return True
     if path in ("/phpmyadmin/", "/pma/"):
-        return bool(PMA_HINT.search(r.body))
-    # przy 200 na wszystko sam link "Zaloguj" w szablonie niczego nie dowodzi
-    return not (baseline and baseline.status == 200) and bool(LOGIN_HINT.search(body))
+        return bool(PMA_HINT.search(r.body) or not catch_all and PASSWORD_FIELD.search(body))
+    return bool(PASSWORD_FIELD.search(body) or not catch_all and LOGIN_HINT.search(body))
 
 
 def _unknown(r, baseline):

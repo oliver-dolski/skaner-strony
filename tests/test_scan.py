@@ -250,3 +250,15 @@ def test_static_catch_all_with_login_form_is_not_a_panel(template):
         def request(self, url, method):
             return resp_at(url, page.body)
     assert by_check(exposure.check(BASE, CatchAll()))["exposure.panel"].severity == OK
+
+
+@pytest.mark.parametrize("pma, expected", [("", False), ("<title>phpMyAdmin</title>", True)])
+def test_dynamic_catch_all_needs_phpmyadmin_marker(pma, expected):
+    class Dynamic(FakeFetcher):
+        def request(self, url, method):
+            self.calls.append((method, url))
+            extra = pma if url.endswith("/pma/") else ""
+            return resp_at(url, f"<html>{extra}<input name='csrf' value='{len(self.calls)}'>"
+                                "<input type='password'></html>")
+    f = by_check(exposure.check(BASE, Dynamic()))
+    assert (f["exposure.panel"].severity == HIGH) is expected

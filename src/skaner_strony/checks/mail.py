@@ -31,6 +31,11 @@ def check(domain, dns_txt=resolve_txt):
                         "Powtórz skan z innej sieci", "Repeat the scan from another network", str(e))]
 
 
+def _tags(record):
+    pairs = (part.split("=", 1) for part in record.lower().split(";") if "=" in part)
+    return {k.strip(): v.strip() for k, v in pairs}
+
+
 def _check(domain, dns_txt):
     out = []
     spf = [t for t in dns_txt(domain) if t.lower().startswith("v=spf1")]
@@ -53,12 +58,23 @@ def _check(domain, dns_txt):
             "Dodaj TXT _dmarc: v=DMARC1; p=none; rua=mailto:..., potem zaostrz do quarantine/reject",
             "Add TXT _dmarc: v=DMARC1; p=none; rua=mailto:..., then tighten to quarantine/reject"))
     else:
-        rec = dmarc[0].replace(" ", "").lower()
-        if "p=none" in rec:
+        tags = _tags(dmarc[0])
+        policy = tags.get("p")
+        if policy not in ("none", "quarantine", "reject"):
+            out.append(finding("mail.dmarc", MEDIUM, "DMARC bez poprawnej polityki p=",
+                "DMARC without a valid p= policy",
+                "Dodaj do rekordu p=none, p=quarantine albo p=reject",
+                "Add p=none, p=quarantine or p=reject to the record", dmarc[0]))
+        elif policy == "none":
             out.append(finding("mail.dmarc", LOW, "DMARC tylko monitoruje (p=none)",
                 "DMARC is monitor-only (p=none)",
                 "Po przeglądzie raportów zmień na p=quarantine lub p=reject",
                 "After reviewing reports switch to p=quarantine or p=reject", dmarc[0]))
+        elif tags.get("sp") == "none":
+            out.append(finding("mail.dmarc", LOW, "DMARC nie chroni subdomen (sp=none)",
+                "DMARC does not protect subdomains (sp=none)",
+                "Usuń sp=none albo ustaw sp=quarantine lub sp=reject",
+                "Remove sp=none or set sp=quarantine or sp=reject", dmarc[0]))
         else:
             out.append(finding("mail.dmarc", OK, "DMARC egzekwowany", "DMARC enforced", evidence=dmarc[0]))
 

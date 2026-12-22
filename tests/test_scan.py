@@ -168,3 +168,16 @@ def test_real_phpmyadmin_without_password_field_is_high():
     page = resp(200, {}, "<title>phpMyAdmin</title><form><input name='pma_username'></form>")
     f = by_check(exposure.check(BASE, FakeFetcher({f"{BASE}/pma/": page})))
     assert f["exposure.panel"].severity == HIGH
+
+
+@pytest.mark.parametrize("record, severity, title", [
+    ("v=DMARC1; p=reject; sp=none", LOW, "subdomen"),
+    ("v=DMARC1; p=reject; sp=reject", OK, "egzekwowany"),
+    ("v=DMARC1; P = Quarantine", OK, "egzekwowany"),
+    ("v=DMARC1; p=none; sp=reject", LOW, "monitoruje"),
+    ("v=DMARC1; rua=mailto:d@firma.example", MEDIUM, "bez poprawnej polityki"),
+    ("v=DMARC1; p=odrzuc", MEDIUM, "bez poprawnej polityki"),
+])
+def test_dmarc_policy_tags(record, severity, title):
+    f = by_check(mail.check(HOST, lambda n: [record] if n == f"_dmarc.{HOST}" else []))["mail.dmarc"]
+    assert f.severity == severity and title in f.title["pl"]

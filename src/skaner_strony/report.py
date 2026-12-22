@@ -8,7 +8,8 @@ TEXT = {
     "pl": {"title": "Raport bezpieczeństwa strony", "date": "Data skanu", "score": "Ocena",
            "summary": "Podsumowanie", "priorities": "Priorytety poprawek", "passed": "Co jest w porządku",
            "info": "Do wiadomości", "fix": "Jak naprawić", "evidence": "Dowód", "none": "Brak problemów do poprawy.",
-           "requests": "Liczba zapytań HTTP",
+           "requests": "Liczba zapytań HTTP", "nograde": "brak oceny, strony głównej nie dało się sprawdzić",
+           "incomplete": "skan niepełny, części sprawdzeń nie udało się wykonać",
            "problems": "problemów: {h} wysokich, {m} średnich, {l} niskich",
            "disclaimer": "Skan pasywny: tylko publiczne zapytania HEAD/GET i DNS, bez prób logowania i eksploatacji. "
                          "Wynik nie zastępuje testu penetracyjnego.",
@@ -16,7 +17,8 @@ TEXT = {
     "en": {"title": "Website security report", "date": "Scan date", "score": "Score",
            "summary": "Summary", "priorities": "Fix priorities", "passed": "What is fine",
            "info": "For your information", "fix": "How to fix", "evidence": "Evidence", "none": "Nothing to fix.",
-           "requests": "HTTP requests made",
+           "requests": "HTTP requests made", "nograde": "no grade, the home page could not be checked",
+           "incomplete": "incomplete scan, some checks could not be completed",
            "problems": "problems: {h} high, {m} medium, {l} low",
            "disclaimer": "Passive scan: public HEAD/GET and DNS queries only, no login attempts or exploitation. "
                          "This is not a substitute for a penetration test.",
@@ -26,6 +28,13 @@ TEXT = {
 
 def _label(t, sev):
     return t["info_s"] if sev == "info" else t[sev]
+
+
+def _clean(evidence):
+    """Dowód pochodzi od skanowanej strony: jedna linia, bez backticków, żeby nie dopisał nic do raportu."""
+    text = "".join(c if c.isprintable() else " " for c in evidence).replace("`", "'")
+    text = " ".join(text.split())
+    return text if len(text) <= 300 else text[:300] + "..."
 
 
 def _parts(result):
@@ -43,7 +52,8 @@ def markdown(result, lang):
     problems, infos, passed, c = _parts(result)
     lines = [f"# {t['title']}: {result.host}", "",
              f"- {t['date']}: {result.started:%Y-%m-%d %H:%M} UTC",
-             f"- {t['score']}: **{grade}** ({points}/100)",
+             f"- {t['score']}: " + (f"**{grade}** ({points}/100)" if grade else t["nograde"])
+             + (f" ({t['incomplete']})" if grade and result.incomplete else ""),
              f"- {t['requests']}: {result.requests}", "",
              f"## {t['summary']}", "",
              t["problems"].format(h=c["high"], m=c["medium"], l=c["low"]), "",
@@ -55,12 +65,12 @@ def markdown(result, lang):
         if f.fix[lang]:
             lines.append(f"   - {t['fix']}: {f.fix[lang]}")
         if f.evidence:
-            lines.append(f"   - {t['evidence']}: `{f.evidence}`")
+            lines.append(f"   - {t['evidence']}: `{_clean(f.evidence)}`")
     lines.append("")
     if infos:
         lines += [f"## {t['info']}", ""]
         for f in infos:
-            ev = f" (`{f.evidence}`)" if f.evidence else ""
+            ev = f" (`{_clean(f.evidence)}`)" if f.evidence else ""
             lines.append(f"- {f.title[lang]}{ev}. {f.fix[lang]}".rstrip())
         lines.append("")
     lines += [f"## {t['passed']}", ""] + [f"- {f.title[lang]}" for f in passed]
@@ -87,11 +97,13 @@ def html_report(result, lang):
         if f.fix[lang]:
             s += f"<br>{t['fix']}: {e(f.fix[lang])}"
         if f.evidence:
-            s += f"<br>{t['evidence']}: <code>{e(f.evidence)}</code>"
+            s += f"<br>{t['evidence']}: <code>{e(_clean(f.evidence))}</code>"
         return s + "</li>"
 
     body = [f"<h1>{t['title']}: {e(result.host)}</h1>",
-            f"<p><span class='grade {grade}'>{grade}</span> {points}/100</p>",
+            (f"<p><span class='grade {grade}'>{grade}</span> {points}/100"
+             + (f" ({t['incomplete']})" if result.incomplete else "") + "</p>") if grade
+            else f"<p><strong>{t['score']}: {t['nograde']}</strong></p>",
             f"<p>{t['date']}: {result.started:%Y-%m-%d %H:%M} UTC. {t['requests']}: {result.requests}.</p>",
             f"<h2>{t['summary']}</h2><p>{t['problems'].format(h=c['high'], m=c['medium'], l=c['low'])}</p>",
             f"<h2>{t['priorities']}</h2>",

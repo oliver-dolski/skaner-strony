@@ -43,6 +43,10 @@ def main(argv=None):
         (out / f"{stem}.{lang}.md").write_text(report.markdown(result, lang), encoding="utf-8")
         (out / f"{stem}.{lang}.html").write_text(report.html_report(result, lang), encoding="utf-8")
     points, grade = result.score
+    if grade is None:
+        print(f"Brak oceny: strony głównej nie dało się sprawdzić / no grade: home page not checked -> {out / stem}.*",
+              file=sys.stderr)
+        return 1
     print(f"{grade} ({points}/100) -> {out / stem}.*", file=sys.stderr)
     return 0
 

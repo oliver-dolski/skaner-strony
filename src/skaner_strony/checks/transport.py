@@ -61,8 +61,9 @@ def check(host, fetcher, tls_probe=probe_tls, now=None):
 
     r = fetcher.head(f"http://{host}/")
     if r is None:
-        out.append(finding("tls.redirect", OK, "Port 80 nie odpowiada (brak HTTP)",
-                           "Port 80 does not answer (no plain HTTP)"))
+        out.append(finding("tls.redirect", INFO,
+            "Port 80 nie odpowiedział: HTTP jest wyłączone albo sieć blokuje połączenie",
+            "Port 80 did not answer: plain HTTP is off or the network blocks it"))
     elif r.status in (301, 302, 307, 308) and r.header("location").lower().startswith("https://"):
         sev, pl, en = (OK, "Przekierowanie HTTP na HTTPS", "HTTP redirects to HTTPS") \
             if r.status in (301, 308) else (LOW, "Przekierowanie na HTTPS jest tymczasowe",

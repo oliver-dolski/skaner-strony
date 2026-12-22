@@ -3,7 +3,8 @@
 import re
 import secrets
 
-from ..model import HIGH, LOW, MEDIUM, OK, finding
+from ..http import inconclusive
+from ..model import HIGH, INFO, LOW, OK, finding
 
 PANELS = ("/wp-admin/", "/wp-login.php", "/administrator/", "/admin/", "/phpmyadmin/", "/pma/")
 BACKUPS = ("/backup.zip", "/site.zip", "/www.zip", "/backup.tar.gz", "/backup.sql", "/db.sql",
@@ -21,13 +22,29 @@ def _looks_like(r, baseline):
     return baseline is not None and baseline.status == 200 and r.body[:2000] == baseline.body[:2000]
 
 
+def _unknown(r, baseline):
+    """403 na jednej ścieżce to ochrona pliku; 403 także na losowej to blokada całego skanu."""
+    if r is not None and r.status == 403 and baseline is not None and baseline.status != 403:
+        return False
+    return inconclusive(r)
+
+
+def _unchecked(check, paths):
+    return finding(check, INFO, "Części ścieżek nie udało się sprawdzić (brak odpowiedzi, blokada albo przekierowanie)",
+                   "Some paths could not be checked (no answer, blocked or redirected)",
+                   "Powtórz skan z innej sieci albo pod adresem docelowym",
+                   "Repeat the scan from another network or against the target address", ", ".join(paths))
+
+
 def check(base, fetcher):
     out = []
     baseline = _baseline(fetcher, base)
 
-    panels = []
+    panels, unknown = [], []
     for path in PANELS:
         r = fetcher.get(base + path)
+        if _unknown(r, baseline):
+            unknown.append(path)
         if r and r.status == 200 and not _looks_like(r, baseline) and LOGIN_HINT.search(r.body):
             panels.append(path)
     if any(p in panels for p in ("/phpmyadmin/", "/pma/")):
@@ -40,21 +57,31 @@ def check(base, fetcher):
             "Panel logowania widoczny z internetu", "Login panel reachable from the internet",
             "Włącz 2FA i limit prób logowania; rozważ ograniczenie po IP",
             "Enable 2FA and login rate limiting; consider IP restriction", ", ".join(panels)))
-    else:
+    elif not unknown:
         out.append(finding("exposure.panel", OK, "Nie znaleziono typowych paneli logowania",
                            "No common login panels found"))
 
-    leaks = []
+    if unknown:
+        out.append(_unchecked("exposure.panel.unchecked", unknown))
+
+    leaks, unknown = [], []
     r = fetcher.get(base + "/.env")
+    if _unknown(r, baseline):
+        unknown.append("/.env")
     if r and r.status == 200 and "<html" not in r.body[:500].lower() and ENV_LINE.search(r.body):
         leaks.append("/.env")
     r = fetcher.get(base + "/.git/HEAD")
+    if _unknown(r, baseline):
+        unknown.append("/.git/HEAD")
     if r and r.status == 200 and r.body.startswith("ref:"):
         leaks.append("/.git/HEAD")
     for path in BACKUPS:
         r = fetcher.head(base + path)
+        if _unknown(r, baseline):
+            unknown.append(path)
         ctype = r.header("content-type").lower() if r else ""
-        if r and r.status == 200 and "text/html" not in ctype and r.header("content-length") != "0":
+        soft_404 = baseline and baseline.status == 200 and ctype == baseline.header("content-type").lower()
+        if r and r.status == 200 and not soft_404 and "text/html" not in ctype and r.header("content-length") != "0":
             leaks.append(path)
     if leaks:
         out.append(finding("exposure.files", HIGH,
@@ -62,7 +89,9 @@ def check(base, fetcher):
             "Usuń pliki z katalogu publicznego i zmień hasła/klucze, które mogły w nich być",
             "Remove the files from the web root and rotate any passwords/keys they contained",
             ", ".join(leaks)))
-    else:
+    elif not unknown:
         out.append(finding("exposure.files", OK, "Nie znaleziono wycieków typowych plików",
                            "No common sensitive files exposed"))
+    if unknown:
+        out.append(_unchecked("exposure.files.unchecked", unknown))
     return out

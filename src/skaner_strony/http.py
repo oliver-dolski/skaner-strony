@@ -1,9 +1,11 @@
 """Klient HTTP: tylko HEAD i GET, bez śledzenia przekierowań, z limitem tempa."""
 
+import http.client
 import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from urllib.parse import urljoin, urlsplit
 
 from . import __version__
 
@@ -20,6 +22,22 @@ class Response:
 
     def header(self, name: str) -> str:
         return self.headers.get(name.lower(), "")
+
+
+def redirects_away(r) -> bool:
+    """Przekierowanie na inny host albo z HTTPS na HTTP: treść pod sprawdzanym adresem jest nieznana."""
+    if r is None or r.status not in (301, 302, 303, 307, 308):
+        return False
+    try:
+        src, dst = urlsplit(r.url), urlsplit(urljoin(r.url, r.header("location")))
+        return dst.hostname != src.hostname or (src.scheme == "https" and dst.scheme != "https")
+    except ValueError:
+        return True
+
+
+def inconclusive(r) -> bool:
+    """Brak wiedzy, a nie brak pliku: awaria sieci, blokada, błąd serwera albo odesłanie gdzie indziej."""
+    return r is None or r.status in (403, 429) or r.status >= 500 or redirects_away(r)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -49,14 +67,15 @@ class Fetcher:
         self.count += 1
         req = urllib.request.Request(url, method=method, headers={"User-Agent": USER_AGENT})
         try:
-            resp = self._opener.open(req, timeout=self.timeout)
-        except urllib.error.HTTPError as e:
-            resp = e
-        except (urllib.error.URLError, OSError, ValueError):
+            try:
+                resp = self._opener.open(req, timeout=self.timeout)
+            except urllib.error.HTTPError as e:
+                resp = e
+            with resp:
+                headers = {k.lower(): v for k, v in resp.headers.items()}
+                raw = resp.read(MAX_BODY) if method == "GET" else b""
+        except (http.client.HTTPException, OSError, ValueError):
             return None
-        with resp:
-            headers = {k.lower(): v for k, v in resp.headers.items()}
-            raw = resp.read(MAX_BODY) if method == "GET" else b""
         return Response(url, resp.status if hasattr(resp, "status") else resp.code,
                         headers, raw.decode("utf-8", errors="replace"))
 

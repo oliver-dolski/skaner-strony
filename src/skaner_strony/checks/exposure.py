@@ -2,6 +2,7 @@
 
 import re
 import secrets
+from urllib.parse import urlsplit
 
 from ..http import inconclusive
 from ..model import HIGH, INFO, LOW, OK, finding
@@ -9,7 +10,9 @@ from ..model import HIGH, INFO, LOW, OK, finding
 PANELS = ("/wp-admin/", "/wp-login.php", "/administrator/", "/admin/", "/phpmyadmin/", "/pma/")
 BACKUPS = ("/backup.zip", "/site.zip", "/www.zip", "/backup.tar.gz", "/backup.sql", "/db.sql",
            "/dump.sql", "/database.sql")
+PASSWORD_FIELD = re.compile(r"type=[\"']?password", re.I)
 LOGIN_HINT = re.compile(r"type=[\"']?password|phpmyadmin|wp-login|log ?in|zaloguj", re.I)
+PMA_HINT = re.compile(r"phpMyAdmin|pma_username")
 ENV_LINE = re.compile(r"^[A-Z][A-Z0-9_]*=", re.M)
 
 
@@ -18,8 +21,26 @@ def _baseline(fetcher, base):
     return fetcher.get(f"{base}/{secrets.token_hex(8)}-nie-istnieje")
 
 
+def _without_path(r):
+    """Treść bez żądanego adresu: strony błędów często go cytują."""
+    return r.body.replace(urlsplit(r.url).path.strip("/") or "/", "")
+
+
 def _looks_like(r, baseline):
-    return baseline is not None and baseline.status == 200 and r.body[:2000] == baseline.body[:2000]
+    return (baseline is not None and baseline.status == 200
+            and _without_path(r)[:2000] == _without_path(baseline)[:2000])
+
+
+def _is_panel(path, r, baseline):
+    if not r or r.status != 200 or _looks_like(r, baseline):
+        return False
+    body = _without_path(r)
+    if PASSWORD_FIELD.search(body):
+        return True
+    if path in ("/phpmyadmin/", "/pma/"):
+        return bool(PMA_HINT.search(r.body))
+    # przy 200 na wszystko sam link "Zaloguj" w szablonie niczego nie dowodzi
+    return not (baseline and baseline.status == 200) and bool(LOGIN_HINT.search(body))
 
 
 def _unknown(r, baseline):
@@ -45,7 +66,7 @@ def check(base, fetcher):
         r = fetcher.get(base + path)
         if _unknown(r, baseline):
             unknown.append(path)
-        if r and r.status == 200 and not _looks_like(r, baseline) and LOGIN_HINT.search(r.body):
+        if _is_panel(path, r, baseline):
             panels.append(path)
     if any(p in panels for p in ("/phpmyadmin/", "/pma/")):
         out.append(finding("exposure.panel", HIGH,

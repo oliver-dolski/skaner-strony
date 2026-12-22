@@ -142,3 +142,29 @@ def test_unreachable_443_is_not_a_bad_certificate():
     f = by_check(transport.check(HOST, fetch, lambda h: {"unreachable": "timed out"}, now=NOW))
     assert f["tls.cert"].severity == INFO
     assert "tls.version" not in f
+
+
+class EchoFetcher(FakeFetcher):
+    """Serwer z kodem 200 na wszystko, który wypisuje żądany adres i zmienną treść."""
+
+    def request(self, url, method):
+        self.calls.append((method, url))
+        path = url[len(BASE):]
+        return resp_at(url, f"<html>{len(self.calls)} Nie ma strony {path}. <a href='/konto'>Zaloguj</a></html>")
+
+
+def resp_at(url, body):
+    r = resp(200, {"content-type": "text/html"}, body)
+    r.url = url
+    return r
+
+
+def test_error_page_echoing_path_is_not_a_panel():
+    f = by_check(exposure.check(BASE, EchoFetcher()))
+    assert f["exposure.panel"].severity == OK
+
+
+def test_real_phpmyadmin_without_password_field_is_high():
+    page = resp(200, {}, "<title>phpMyAdmin</title><form><input name='pma_username'></form>")
+    f = by_check(exposure.check(BASE, FakeFetcher({f"{BASE}/pma/": page})))
+    assert f["exposure.panel"].severity == HIGH

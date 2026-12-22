@@ -23,12 +23,22 @@ def resolve_txt(name):
 
 
 def check(domain, dns_txt=resolve_txt):
-    try:
-        return _check(domain, dns_txt)
-    except DnsUnavailable as e:
-        return [finding("mail.dns", INFO, "Nie udało się sprawdzić DNS (SPF/DKIM/DMARC)",
-                        "Could not query DNS (SPF/DKIM/DMARC)",
-                        "Powtórz skan z innej sieci", "Repeat the scan from another network", str(e))]
+    out, failed, error = [], [], ""
+    for name, part in (("SPF", _spf), ("DMARC", _dmarc), ("DKIM", _dkim)):
+        if name == "DKIM" and len(failed) == 2:
+            failed.append(name)  # DNS nie działa: kolejne 14 zapytań tylko przedłużyłoby skan
+            continue
+        try:
+            out += part(domain, dns_txt)
+        except DnsUnavailable as e:
+            failed.append(name)
+            error = str(e)
+    if failed:
+        names = ", ".join(failed)
+        out.append(finding("mail.dns", INFO, f"Nie udało się sprawdzić w DNS: {names}",
+                           f"Could not check in DNS: {names}",
+                           "Powtórz skan z innej sieci", "Repeat the scan from another network", error))
+    return out
 
 
 def _tags(record):
@@ -36,7 +46,7 @@ def _tags(record):
     return {k.strip(): v.strip() for k, v in pairs}
 
 
-def _check(domain, dns_txt):
+def _spf(domain, dns_txt):
     out = []
     spf = [t for t in dns_txt(domain) if t.lower().startswith("v=spf1")]
     if not spf:
@@ -51,7 +61,11 @@ def _check(domain, dns_txt):
             "Zakończ rekord -all albo ~all", "End the record with -all or ~all", spf[0]))
     else:
         out.append(finding("mail.spf", OK, "SPF ustawiony", "SPF present", evidence=spf[0]))
+    return out
 
+
+def _dmarc(domain, dns_txt):
+    out = []
     dmarc = [t for t in dns_txt(f"_dmarc.{domain}") if t.lower().startswith("v=dmarc1")]
     if not dmarc:
         out.append(finding("mail.dmarc", HIGH, "Brak rekordu DMARC", "No DMARC record",
@@ -77,9 +91,21 @@ def _check(domain, dns_txt):
                 "Remove sp=none or set sp=quarantine or sp=reject", dmarc[0]))
         else:
             out.append(finding("mail.dmarc", OK, "DMARC egzekwowany", "DMARC enforced", evidence=dmarc[0]))
+    return out
 
-    found = [s for s in DKIM_SELECTORS
-             if any("p=" in t for t in dns_txt(f"{s}._domainkey.{domain}"))]
+
+def _dkim(domain, dns_txt):
+    out, found, error = [], [], None
+    for s in DKIM_SELECTORS:
+        try:
+            if any("p=" in t for t in dns_txt(f"{s}._domainkey.{domain}")):
+                found.append(s)
+        except DnsUnavailable as e:
+            if error:
+                break
+            error = e
+    if error and not found:
+        raise error
     if found:
         out.append(finding("mail.dkim", OK, "Znaleziono klucz DKIM", "DKIM key found",
                            evidence=", ".join(found)))

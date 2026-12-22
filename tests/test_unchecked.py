@@ -7,9 +7,9 @@ import pytest
 
 from conftest import BASE, HOST, NOW, FakeFetcher, dns_good, resp, tls_ok
 from skaner_strony import cli, report, scan
-from skaner_strony.checks import exposure
+from skaner_strony.checks import exposure, mail
 from skaner_strony.http import Fetcher
-from skaner_strony.model import INFO, OK
+from skaner_strony.model import HIGH, INFO, OK
 
 
 def run(fetch):
@@ -113,3 +113,33 @@ def test_scanned_site_cannot_inject_markdown(good_site):
     line = next(x for x in md.splitlines() if "evil.example" in x)
     assert line.count("`") == 2 and line.rstrip().endswith("`") and len(line) < 400
     assert "\n## Ocena" not in md
+
+
+def failing_dns(*names):
+    def lookup(name):
+        if name in names:
+            raise mail.DnsUnavailable("timeout")
+        return []
+    return lookup
+
+
+def test_one_failed_dkim_selector_keeps_spf_and_dmarc():
+    f = {x.check: x for x in mail.check(HOST, failing_dns(f"k1._domainkey.{HOST}"))}
+    assert f["mail.spf"].severity == HIGH and f["mail.dmarc"].severity == HIGH
+    assert "DKIM" in f["mail.dns"].title["pl"] and "SPF" not in f["mail.dns"].title["pl"]
+    assert "mail.dkim" not in f
+
+
+def test_failed_spf_lookup_keeps_dmarc():
+    f = {x.check: x for x in mail.check(HOST, failing_dns(HOST))}
+    assert "mail.spf" not in f and f["mail.dmarc"].severity == HIGH and f["mail.dkim"].severity == INFO
+
+
+def test_dead_dns_is_not_asked_for_every_selector():
+    asked = []
+
+    def down(name):
+        asked.append(name)
+        raise mail.DnsUnavailable("timeout")
+    assert [x.check for x in mail.check(HOST, down)] == ["mail.dns"]
+    assert len(asked) == 2
